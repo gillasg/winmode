@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>WinMode</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.winmode.WinMode</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>WinMode</string>
+	<key>CFBundleDisplayName</key>
+	<string>WinMode</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>WinMode needs Accessibility access to move, resize, minimize and close windows, observe window closes for Auto-Quit, and detect clicks on the Dock and the green window button.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>WinMode uses Screen Recording only to draw live window thumbnails in Dock previews and the Option-Tab switcher. Nothing is saved or sent anywhere. Without it, previews show app icons instead.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 WinMode contributors.</string>
+</dict>
+</plist>
