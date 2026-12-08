@@ -33,6 +33,7 @@ final class AeroSnapManager: FeatureModule {
         switch type {
         case .leftMouseDown:
             resetDrag()
+            guard AppSettings.shared[.aeroSnap] else { return false }
             if let el = AX.element(at: event.location), let w = Windows.containing(el) {
                 dragWindow = w
                 dragStartFrame = AX.frame(w.element)
@@ -93,6 +94,7 @@ final class AeroSnapManager: FeatureModule {
     // MARK: Keyboard
 
     private func handleShortcut(_ event: CGEvent) -> Bool {
+        guard AppSettings.shared[.keyboardSnap] else { return false }
         let flags = event.flags.intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift])
         guard flags == [.maskControl, .maskAlternate] else { return false }
         let key = Int(event.getIntegerValueField(.keyboardEventKeycode))

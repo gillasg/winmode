@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WinModeCore
 
 /// SF Symbol status item, quick toggles and the Settings window.
 final class MenuBarController: NSObject, NSMenuDelegate {
@@ -29,12 +30,22 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(warn)
             menu.addItem(.separator())
         }
-        for feature in Feature.allCases {
+        let enabled = FeatureFlag.allCases.filter { settings.isActive($0) }.count
+        let status = NSMenuItem(title: "WinMode — \(enabled) of \(FeatureFlag.allCases.count) features on",
+                                action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        menu.addItem(status)
+        menu.addItem(.separator())
+        for feature in FeatureFlag.allCases {
             let mi = NSMenuItem(title: feature.title, action: #selector(toggle(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = feature.rawValue
             mi.state = settings[feature] ? .on : .off
             mi.image = NSImage(systemSymbolName: feature.symbol, accessibilityDescription: nil)
+            if let parent = feature.parent {
+                mi.indentationLevel = 1
+                mi.isEnabled = settings.isActive(parent)
+            }
             menu.addItem(mi)
         }
         menu.addItem(.separator())
@@ -45,7 +56,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggle(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let f = Feature(rawValue: raw) else { return }
+        guard let raw = sender.representedObject as? String, let f = FeatureFlag(rawValue: raw) else { return }
         settings[f].toggle()
     }
 
@@ -53,31 +64,48 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     func showSettings() {
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 600),
-                                  styleMask: [.titled, .closable, .miniaturizable],
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 680),
+                                  styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
             window.title = "WinMode Settings"
+            window.titlebarAppearsTransparent = true
+            window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(settings: settings, permissions: permissions))
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            let glass = NSVisualEffectView()
+            glass.material = .underWindowBackground
+            glass.blendingMode = .behindWindow
+            glass.state = .followsWindowActiveState
+            let host = NSHostingView(rootView: SettingsView(settings: settings, permissions: permissions))
+            host.translatesAutoresizingMaskIntoConstraints = false
+            glass.addSubview(host)
+            NSLayoutConstraint.activate([
+                host.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+                host.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
+                host.topAnchor.constraint(equalTo: glass.topAnchor),
+                host.bottomAnchor.constraint(equalTo: glass.bottomAnchor)
+            ])
+            window.contentView = glass
             window.center()
             settingsWindow = window
         }
+        permissions.refresh()
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 }
 
-enum Feature: String, CaseIterable, Identifiable {
-    case autoQuit, dockClick, dockPreview, maximize, aeroSnap, switcher, gestures
-    var id: String { rawValue }
-
+extension FeatureFlag {
     var title: String {
         switch self {
         case .autoQuit: "Quit Apps When Last Window Closes"
         case .dockClick: "Click Dock Icon to Minimize"
         case .dockPreview: "Dock Window Previews"
+        case .dockPreviewThumbnails: "Live Thumbnails"
+        case .dockPreviewQuickActions: "Hover Buttons on Previews"
         case .maximize: "Green Button Maximizes"
-        case .aeroSnap: "Window Snapping"
+        case .aeroSnap: "Drag to Snap"
+        case .keyboardSnap: "Keyboard Snapping"
         case .switcher: "Option-Tab Window Switcher"
         case .gestures: "Three-Finger Show Desktop"
         }
@@ -88,8 +116,11 @@ enum Feature: String, CaseIterable, Identifiable {
         case .autoQuit: "Closing an app's last window quits it, except apps on the exclude list."
         case .dockClick: "Clicking the active app's Dock icon hides it; click again to bring it back."
         case .dockPreview: "Hover a Dock icon to see every window of that app."
+        case .dockPreviewThumbnails: "Show live window images in previews (needs Screen Recording)."
+        case .dockPreviewQuickActions: "Minimize, maximize and close buttons when hovering a preview."
         case .maximize: "Fills the screen on the current desktop. Option-click for native full screen."
-        case .aeroSnap: "Drag to edges or corners, or use Control-Option-Arrow and U, I, J, K."
+        case .aeroSnap: "Drag a window to a screen edge or corner to snap it there."
+        case .keyboardSnap: "Control-Option-Arrow for halves and maximize, U, I, J, K for quarters."
         case .switcher: "Option-Tab shows individual windows. W closes, M minimizes."
         case .gestures: "Swipe down with three fingers to show the desktop, swipe up to bring windows back."
         }
@@ -100,37 +131,13 @@ enum Feature: String, CaseIterable, Identifiable {
         case .autoQuit: "xmark.app"
         case .dockClick: "dock.arrow.down.rectangle"
         case .dockPreview: "rectangle.on.rectangle"
+        case .dockPreviewThumbnails: "photo.on.rectangle"
+        case .dockPreviewQuickActions: "xmark.circle"
         case .maximize: "arrow.up.left.and.arrow.down.right"
         case .aeroSnap: "rectangle.split.2x1"
+        case .keyboardSnap: "keyboard"
         case .switcher: "square.stack.3d.forward.dottedline"
         case .gestures: "hand.draw"
-        }
-    }
-}
-
-extension AppSettings {
-    subscript(feature: Feature) -> Bool {
-        get {
-            switch feature {
-            case .autoQuit: autoQuitEnabled
-            case .dockClick: dockClickEnabled
-            case .dockPreview: dockPreviewEnabled
-            case .maximize: maximizeEnabled
-            case .aeroSnap: aeroSnapEnabled
-            case .switcher: switcherEnabled
-            case .gestures: gesturesEnabled
-            }
-        }
-        set {
-            switch feature {
-            case .autoQuit: autoQuitEnabled = newValue
-            case .dockClick: dockClickEnabled = newValue
-            case .dockPreview: dockPreviewEnabled = newValue
-            case .maximize: maximizeEnabled = newValue
-            case .aeroSnap: aeroSnapEnabled = newValue
-            case .switcher: switcherEnabled = newValue
-            case .gestures: gesturesEnabled = newValue
-            }
         }
     }
 }

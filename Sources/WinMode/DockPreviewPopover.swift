@@ -28,6 +28,7 @@ struct DockPreviewPopover: View {
                     WindowPreviewCard(window: window,
                                       thumbnail: model.thumbnails[window.windowID],
                                       icon: model.icon,
+                                      showsQuickActions: model.showsQuickActions,
                                       onActivate: { window.raise(); model.onDismiss() },
                                       onChange: model.onChange)
                 }
@@ -42,6 +43,7 @@ struct WindowPreviewCard: View {
     let window: WindowRef
     let thumbnail: NSImage?
     let icon: NSImage?
+    let showsQuickActions: Bool
     let onActivate: () -> Void
     let onChange: () -> Void
     @State private var hovering = false
@@ -57,7 +59,7 @@ struct WindowPreviewCard: View {
                             .strokeBorder(hovering ? Color.accentColor : Color.primary.opacity(0.1),
                                           lineWidth: hovering ? 2 : 0.5)
                     )
-                if hovering {
+                if hovering && showsQuickActions {
                     HStack(spacing: 4) {
                         QuickAction(symbol: "minus", help: "Minimize") { window.minimize(); onChange() }
                         QuickAction(symbol: "arrow.up.left.and.arrow.down.right", help: "Maximize") {

@@ -8,21 +8,16 @@ struct SettingsView: View {
     @State private var newExclusion = ""
     @State private var selectedExclusion: String?
 
+    @State private var confirmReset = false
+
     var body: some View {
         Form {
-            Section("Permissions") {
-                PermissionRow(title: "Accessibility",
-                              detail: "Required to move, resize and observe windows and the Dock.",
-                              granted: permissions.accessibilityGranted,
-                              action: permissions.requestAccessibility)
-                PermissionRow(title: "Screen Recording",
-                              detail: "Optional. Enables live window thumbnails; without it previews show app icons.",
-                              granted: permissions.screenRecordingGranted,
-                              action: permissions.requestScreenRecording)
+            Section {
+                PermissionsCard(permissions: permissions)
             }
 
             Section("Features") {
-                ForEach(Feature.allCases) { feature in
+                ForEach(FeatureFlag.allCases) { feature in
                     Toggle(isOn: Binding(get: { settings[feature] }, set: { settings[feature] = $0 })) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
@@ -30,9 +25,12 @@ struct SettingsView: View {
                                 Text(feature.detail).font(.caption).foregroundStyle(.secondary)
                             }
                         } icon: {
-                            Image(systemName: feature.symbol)
+                            Image(systemName: feature.symbol).foregroundStyle(Color.accentColor)
                         }
                     }
+                    .toggleStyle(.switch)
+                    .padding(.leading, feature.parent == nil ? 0 : 22)
+                    .disabled(feature.parent.map { !settings.isActive($0) } ?? false)
                 }
             }
 
@@ -62,14 +60,26 @@ struct SettingsView: View {
                 Text("These apps keep running after their last window closes.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            .disabled(!settings[.autoQuit])
 
             Section("General") {
                 Toggle("Launch at Login", isOn: Binding(get: { settings.launchAtLogin },
                                                         set: { settings.launchAtLogin = $0 }))
+                    .toggleStyle(.switch)
+                HStack {
+                    Text("Restore every feature and the exclusion list to their defaults.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset to Defaults…") { confirmReset = true }
+                }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 640)
+        .scrollContentBackground(.hidden)
+        .frame(minWidth: 540, minHeight: 680)
+        .confirmationDialog("Reset all WinMode settings to their defaults?", isPresented: $confirmReset) {
+            Button("Reset", role: .destructive) { settings.resetToDefaults() }
+        }
     }
 
     private func add() {
@@ -111,6 +121,36 @@ private final class MenuHandler: NSObject {
     }
 }
 
+private struct PermissionsCard: View {
+    @ObservedObject var permissions: PermissionMonitor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Permissions", systemImage: "lock.shield").font(.headline)
+                Spacer()
+                Button {
+                    permissions.refresh()
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .help("Check permission status again")
+            }
+            PermissionRow(title: "Accessibility",
+                          detail: "Required to move, resize and observe windows and the Dock.",
+                          granted: permissions.accessibilityGranted,
+                          action: { permissions.openPane("Privacy_Accessibility") })
+            Divider()
+            PermissionRow(title: "Screen Recording",
+                          detail: "Optional. Enables live window thumbnails; without it previews show app icons.",
+                          granted: permissions.screenRecordingGranted,
+                          action: { permissions.openPane("Privacy_ScreenCapture") })
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 private struct PermissionRow: View {
     let title: String
     let detail: String
@@ -128,9 +168,14 @@ private struct PermissionRow: View {
             }
             Spacer()
             if granted {
-                Text("Granted").foregroundStyle(.secondary)
+                Text("Granted")
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(.green.opacity(0.15), in: Capsule())
+                    .foregroundStyle(.green)
             } else {
-                Button("Open System Settings", action: action)
+                Button("Grant in System Settings", action: action)
+                    .controlSize(.small)
             }
         }
     }

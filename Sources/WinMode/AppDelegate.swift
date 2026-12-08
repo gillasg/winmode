@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import WinModeCore
 
 /// Owns every feature module and wires them to the user's settings.
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -33,19 +34,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Opening WinMode.app again (Finder, Spotlight, Launchpad) brings Settings forward.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        menuBar?.showSettings()
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         EventTap.shared.stop()
     }
 
     private func applyModules() {
         let ax = permissions.accessibilityGranted
-        set(autoQuit, settings.autoQuitEnabled && ax)
-        set(dockClick, settings.dockClickEnabled && ax)
-        set(dockPreview, settings.dockPreviewEnabled && ax)
-        set(maximize, settings.maximizeEnabled && ax)
-        set(aeroSnap, settings.aeroSnapEnabled && ax)
-        set(switcher, settings.switcherEnabled && ax)
-        set(gestures, settings.gesturesEnabled && ax)
+        let modules: [(FeatureModuleKind, FeatureModule)] = [
+            (.autoQuit, autoQuit), (.dockClick, dockClick), (.dockPreview, dockPreview),
+            (.maximize, maximize), (.snap, aeroSnap), (.switcher, switcher), (.gestures, gestures)
+        ]
+        for (kind, module) in modules {
+            set(module, kind.shouldRun(flags: { self.settings[$0] }, accessibilityGranted: ax))
+        }
         if ax { EventTap.shared.startIfNeeded() } else { EventTap.shared.stop() }
     }
 

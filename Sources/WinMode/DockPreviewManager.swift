@@ -84,6 +84,8 @@ final class DockPreviewManager: FeatureModule {
     }
 
     private func captureThumbnails(_ windows: [WindowRef]) {
+        model.showsQuickActions = AppSettings.shared.isActive(.dockPreviewQuickActions)
+        guard AppSettings.shared.isActive(.dockPreviewThumbnails) else { model.thumbnails = [:]; return }
         let pid = shownPID
         WindowThumbnailer.capture(windowIDs: windows.filter { !$0.isMinimized }.map(\.windowID),
                                   maxSize: DockPreviewPopover.thumbSize) { [weak self] images in
@@ -128,6 +130,7 @@ final class DockPreviewModel: ObservableObject {
     @Published var icon: NSImage?
     @Published var windows: [WindowRef] = []
     @Published var thumbnails: [CGWindowID: NSImage] = [:]
+    @Published var showsQuickActions = true
     private(set) weak var app: NSRunningApplication?
     var onDismiss: () -> Void = {}
     var onChange: () -> Void = {}

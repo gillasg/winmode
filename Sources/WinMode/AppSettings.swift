@@ -2,36 +2,42 @@ import Foundation
 import ServiceManagement
 import WinModeCore
 
-/// User preferences, persisted in UserDefaults.
+/// User preferences, persisted in UserDefaults. Changes publish immediately so
+/// feature modules start, stop or change behaviour without a restart.
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
-    private let defaults = UserDefaults.standard
+    private let store: FeatureFlagStore
+    private var defaults: UserDefaults { store.defaults }
 
-    @Published var autoQuitEnabled: Bool { didSet { save("autoQuit", autoQuitEnabled) } }
-    @Published var dockClickEnabled: Bool { didSet { save("dockClick", dockClickEnabled) } }
-    @Published var dockPreviewEnabled: Bool { didSet { save("dockPreview", dockPreviewEnabled) } }
-    @Published var maximizeEnabled: Bool { didSet { save("maximize", maximizeEnabled) } }
-    @Published var aeroSnapEnabled: Bool { didSet { save("aeroSnap", aeroSnapEnabled) } }
-    @Published var switcherEnabled: Bool { didSet { save("switcher", switcherEnabled) } }
-    @Published var gesturesEnabled: Bool { didSet { save("gestures", gesturesEnabled) } }
+    @Published private(set) var flags: [FeatureFlag: Bool]
     @Published private(set) var autoQuitRules: AutoQuitRules
 
-    private init() {
-        func flag(_ key: String, _ fallback: Bool) -> Bool {
-            UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
-        }
-        autoQuitEnabled = flag("autoQuit", true)
-        dockClickEnabled = flag("dockClick", true)
-        dockPreviewEnabled = flag("dockPreview", true)
-        maximizeEnabled = flag("maximize", true)
-        aeroSnapEnabled = flag("aeroSnap", true)
-        switcherEnabled = flag("switcher", true)
-        gesturesEnabled = flag("gestures", false)
-        let stored = UserDefaults.standard.stringArray(forKey: "autoQuitExclusions")
+    init(defaults: UserDefaults = .standard) {
+        store = FeatureFlagStore(defaults: defaults)
+        flags = store.snapshot()
+        let stored = defaults.stringArray(forKey: "autoQuitExclusions")
         autoQuitRules = AutoQuitRules(userExclusions: stored ?? AutoQuitRules.defaultExclusions)
     }
 
-    private func save(_ key: String, _ value: Bool) { defaults.set(value, forKey: key) }
+    subscript(flag: FeatureFlag) -> Bool {
+        get { flags[flag] ?? flag.defaultValue }
+        set {
+            store.set(flag, newValue)
+            flags[flag] = newValue
+        }
+    }
+
+    /// The flag and every flag it depends on are on.
+    func isActive(_ flag: FeatureFlag) -> Bool {
+        self[flag] && (flag.parent.map(isActive) ?? true)
+    }
+
+    func resetToDefaults() {
+        store.resetAll()
+        flags = store.snapshot()
+        defaults.removeObject(forKey: "autoQuitExclusions")
+        autoQuitRules = AutoQuitRules(userExclusions: AutoQuitRules.defaultExclusions)
+    }
 
     @discardableResult
     func addExclusion(_ bundleID: String) -> Bool {
