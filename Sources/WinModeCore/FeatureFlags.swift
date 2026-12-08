@@ -10,7 +10,6 @@ public enum FeatureFlag: String, CaseIterable, Identifiable, Sendable {
     case maximize
     case aeroSnap          // drag to edges/corners
     case keyboardSnap      // Control-Option shortcuts
-    case switcher
     case gestures
 
     public var id: String { rawValue }
@@ -63,8 +62,8 @@ public struct FeatureFlagStore {
 }
 
 /// Which feature modules should be running for a given flag state.
-public enum FeatureModuleKind: CaseIterable, Sendable {
-    case autoQuit, dockClick, dockPreview, maximize, snap, switcher, gestures
+public enum FeatureModuleKind: String, CaseIterable, Sendable {
+    case autoQuit, dockClick, dockPreview, maximize, snap, gestures
 
     public func shouldRun(flags: (FeatureFlag) -> Bool, accessibilityGranted: Bool) -> Bool {
         guard accessibilityGranted else { return false }
@@ -74,7 +73,6 @@ public enum FeatureModuleKind: CaseIterable, Sendable {
         case .dockPreview: return flags(.dockPreview)
         case .maximize: return flags(.maximize)
         case .snap: return flags(.aeroSnap) || flags(.keyboardSnap)
-        case .switcher: return flags(.switcher)
         case .gestures: return flags(.gestures)
         }
     }

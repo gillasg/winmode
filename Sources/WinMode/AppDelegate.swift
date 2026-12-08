@@ -14,7 +14,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var dockPreview = DockPreviewManager()
     private lazy var maximize = WindowMaximizeManager()
     private lazy var aeroSnap = AeroSnapManager()
-    private lazy var switcher = WindowSwitcherManager()
     private lazy var gestures = TrackpadGestureManager()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -48,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let ax = permissions.accessibilityGranted
         let modules: [(FeatureModuleKind, FeatureModule)] = [
             (.autoQuit, autoQuit), (.dockClick, dockClick), (.dockPreview, dockPreview),
-            (.maximize, maximize), (.snap, aeroSnap), (.switcher, switcher), (.gestures, gestures)
+            (.maximize, maximize), (.snap, aeroSnap), (.gestures, gestures)
         ]
         for (kind, module) in modules {
             set(module, kind.shouldRun(flags: { self.settings[$0] }, accessibilityGranted: ax))

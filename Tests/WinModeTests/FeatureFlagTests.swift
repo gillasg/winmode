@@ -76,4 +76,19 @@ import Testing
         store.set(.aeroSnap, true)
         #expect(FeatureModuleKind.snap.shouldRun(flags: store.isEnabled, accessibilityGranted: true))
     }
+
+    @Test func optionTabSwitcherIsGone() {
+        #expect(!FeatureFlag.allCases.contains { $0.rawValue.lowercased().contains("switch") })
+        #expect(!FeatureModuleKind.allCases.contains { String(describing: $0) == "switcher" })
+        #expect(FeatureModuleKind.allCases.count == 6)
+        #expect(FeatureFlag.allCases.count == 9)
+    }
+
+    @Test func staleSwitcherPreferenceIsIgnored() {
+        let store = makeStore()
+        // A v1 preferences file may still carry the removed switch.
+        store.defaults.set(true, forKey: "switcher")
+        #expect(store.snapshot()[.gestures] == false)
+        #expect(store.snapshot().count == FeatureFlag.allCases.count)
+    }
 }

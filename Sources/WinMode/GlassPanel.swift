@@ -36,7 +36,7 @@ final class GlassPanel: NSPanel {
 
     func setRoot<V: View>(_ view: V) {
         effect.subviews.forEach { $0.removeFromSuperview() }
-        let host = NSHostingView(rootView: view)
+        let host = FirstMouseHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(host)
         NSLayoutConstraint.activate([
@@ -46,9 +46,11 @@ final class GlassPanel: NSPanel {
             host.bottomAnchor.constraint(equalTo: effect.bottomAnchor)
         ])
     }
+}
 
-    /// Size that the hosted SwiftUI view wants.
-    var fittingSize: NSSize {
-        effect.subviews.first?.fittingSize ?? .zero
-    }
+/// Hosting view that accepts the very first click. WinMode is a menu-bar accessory and is
+/// never the active app, so without this the first click on a preview would only be used
+/// to try to activate the panel.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

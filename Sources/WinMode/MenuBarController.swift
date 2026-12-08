@@ -102,11 +102,10 @@ extension FeatureFlag {
         case .dockClick: "Click Dock Icon to Minimize"
         case .dockPreview: "Dock Window Previews"
         case .dockPreviewThumbnails: "Live Thumbnails"
-        case .dockPreviewQuickActions: "Hover Buttons on Previews"
+        case .dockPreviewQuickActions: "Traffic-Light Buttons"
         case .maximize: "Green Button Maximizes"
         case .aeroSnap: "Drag to Snap"
         case .keyboardSnap: "Keyboard Snapping"
-        case .switcher: "Option-Tab Window Switcher"
         case .gestures: "Three-Finger Show Desktop"
         }
     }
@@ -117,12 +116,11 @@ extension FeatureFlag {
         case .dockClick: "Clicking the active app's Dock icon hides it; click again to bring it back."
         case .dockPreview: "Hover a Dock icon to see every window of that app."
         case .dockPreviewThumbnails: "Show live window images in previews (needs Screen Recording)."
-        case .dockPreviewQuickActions: "Minimize, maximize and close buttons when hovering a preview."
+        case .dockPreviewQuickActions: "Close, minimize and maximize from the preview shelf header."
         case .maximize: "Fills the screen on the current desktop. Option-click for native full screen."
         case .aeroSnap: "Drag a window to a screen edge or corner to snap it there."
         case .keyboardSnap: "Control-Option-Arrow for halves and maximize, U, I, J, K for quarters."
-        case .switcher: "Option-Tab shows individual windows. W closes, M minimizes."
-        case .gestures: "Swipe down with three fingers to show the desktop, swipe up to bring windows back."
+        case .gestures: "Swipe down with three fingers to show the desktop, swipe up to bring windows back. Set Mission Control to four fingers in System Settings → Trackpad."
         }
     }
 
@@ -132,11 +130,10 @@ extension FeatureFlag {
         case .dockClick: "dock.arrow.down.rectangle"
         case .dockPreview: "rectangle.on.rectangle"
         case .dockPreviewThumbnails: "photo.on.rectangle"
-        case .dockPreviewQuickActions: "xmark.circle"
+        case .dockPreviewQuickActions: "circle.grid.3x1.fill"
         case .maximize: "arrow.up.left.and.arrow.down.right"
         case .aeroSnap: "rectangle.split.2x1"
         case .keyboardSnap: "keyboard"
-        case .switcher: "square.stack.3d.forward.dottedline"
         case .gestures: "hand.draw"
         }
     }

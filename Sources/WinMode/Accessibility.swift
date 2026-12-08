@@ -112,6 +112,12 @@ struct WindowRef: Identifiable, Hashable {
         }
     }
 
+    /// Toggles the native (separate Space) full screen mode.
+    func toggleFullScreen() {
+        AX.set(element, "AXFullScreen", AX.bool(element, "AXFullScreen") == true
+               ? kCFBooleanFalse : kCFBooleanTrue)
+    }
+
     func toggleMaximize() { WindowMaximizeManager.toggle(self) }
 }
 
@@ -147,32 +153,59 @@ enum Windows {
         return make(win, pid: pid)
     }
 
-    /// Normal-layer windows that are on screen right now, front to back (CoreGraphics view).
-    static func onScreenInfo() -> [[String: Any]] {
-        let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-        return (CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]]) ?? []
+    /// Real windows the way Accessibility sees them: standard windows on every Space,
+    /// including minimized ones. Helper panels, sheets, dialogs and zero-size surfaces
+    /// are not counted.
+    static func axRealWindowCount(pid: pid_t) -> Int {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        return AX.elements(app, kAXWindowsAttribute).reduce(0) { total, element in
+            total + (isRealWindowElement(element) ? 1 : 0)
+        }
     }
 
-    /// Number of normal windows an app owns across all Spaces (CoreGraphics view).
-    static func countAllSpaces(pid: pid_t) -> Int {
-        let all = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
-                   as? [[String: Any]]) ?? []
-        return all.filter { info in
-            (info[kCGWindowOwnerPID as String] as? pid_t) == pid &&
-            (info[kCGWindowLayer as String] as? Int) == 0 &&
-            (info[kCGWindowIsOnscreen as String] as? Bool ?? false || hasTitle(info)) &&
-            isReasonablySized(info)
-        }.count
+    private static func isRealWindowElement(_ element: AXUIElement) -> Bool {
+        guard AX.string(element, kAXRoleAttribute) == (kAXWindowRole as String),
+              let frame = AX.frame(element),
+              frame.width >= WindowCensus.minimumSide,
+              frame.height >= WindowCensus.minimumSide else { return false }
+        let subrole = AX.string(element, kAXSubroleAttribute) ?? ""
+        if subrole == (kAXStandardWindowSubrole as String) { return true }
+        // Some apps (mostly Chromium/Electron builds) expose real windows without a
+        // subrole. Require a close button so utility panels are still ignored.
+        return subrole.isEmpty && AX.element(element, kAXCloseButtonAttribute) != nil
     }
 
-    private static func hasTitle(_ info: [String: Any]) -> Bool {
-        !((info[kCGWindowName as String] as? String) ?? "").isEmpty
+    /// Every window the app currently has on screen, in the plain form the census uses.
+    static func onScreenFacts(pid: pid_t) -> [WindowFacts] {
+        onScreenEntries().filter { $0.owner == pid }.map(\.facts)
     }
 
-    static func isReasonablySized(_ info: [String: Any]) -> Bool {
-        guard let b = info[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
-        return (b["Width"] ?? 0) >= 40 && (b["Height"] ?? 0) >= 40
+    /// One window-server pass over everything on screen right now.
+    static func onScreenEntries() -> [(owner: pid_t, facts: WindowFacts)] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let infos = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
+        return infos.compactMap { info in
+            guard let owner = info[kCGWindowOwnerPID as String] as? pid_t else { return nil }
+            let bounds = info[kCGWindowBounds as String] as? [String: CGFloat] ?? [:]
+            let facts = WindowFacts(
+                windowID: (info[kCGWindowNumber as String] as? CGWindowID) ?? 0,
+                layer: (info[kCGWindowLayer as String] as? Int) ?? 0,
+                bounds: CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0,
+                               width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0),
+                isOnscreen: (info[kCGWindowIsOnscreen as String] as? Bool) ?? true,
+                alpha: (info[kCGWindowAlpha as String] as? Double) ?? 1,
+                title: (info[kCGWindowName as String] as? String) ?? "")
+            return (owner, facts)
+        }
     }
+
+    /// Real on-screen window counts for every process, from a single window-server pass.
+    static func onScreenRealCounts() -> [pid_t: Int] {
+        let entries = onScreenEntries()
+        return WindowCensus.countsByOwner(entries.map(\.facts), owner: { entries[$0].owner })
+    }
+
 }
 
 /// Screen helpers bridging Cocoa (bottom-left) and Accessibility (top-left) space.

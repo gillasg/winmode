@@ -76,4 +76,54 @@ import Testing
         #expect(r.feed(fingerCount: 3, averageY: 0.55) == nil)
         #expect(r.feed(fingerCount: 4, averageY: 0.1) == nil)
     }
+
+    @Test func holdingAfterFiringDoesNotFireTwice() {
+        var r = ThreeFingerSwipeRecognizer(threshold: 0.1, cooldown: 0.1)
+        #expect(r.feed(fingerCount: 3, averageY: 0.8, timestamp: 1.0) == nil)
+        #expect(r.feed(fingerCount: 3, averageY: 0.5, timestamp: 1.05) == .down)
+        // Fingers still on the glass and far past the threshold.
+        #expect(r.feed(fingerCount: 3, averageY: 0.2, timestamp: 2.0) == nil)
+        #expect(r.feed(fingerCount: 3, averageY: 0.1, timestamp: 3.0) == nil)
+    }
+
+    @Test func slowDragIsNotASwipe() {
+        var r = ThreeFingerSwipeRecognizer(threshold: 0.1, maximumDuration: 0.9)
+        #expect(r.feed(fingerCount: 3, averageY: 0.8, timestamp: 10.0) == nil)
+        // Two seconds of gentle movement takes longer than a swipe may.
+        #expect(r.feed(fingerCount: 3, averageY: 0.4, timestamp: 12.0) == nil)
+        // Measuring restarts, so the next quick move does fire.
+        #expect(r.feed(fingerCount: 3, averageY: 0.2, timestamp: 12.1) == .down)
+    }
+
+    @Test func cooldownBlocksAnImmediateSecondSwipe() {
+        var r = ThreeFingerSwipeRecognizer(threshold: 0.1, cooldown: 0.4)
+        #expect(r.feed(fingerCount: 3, averageY: 0.2, timestamp: 5.0) == nil)
+        #expect(r.feed(fingerCount: 3, averageY: 0.5, timestamp: 5.1) == .up)
+        _ = r.feed(fingerCount: 0, averageY: 0, timestamp: 5.15)
+        // Lifting and immediately swiping again inside the cooldown is ignored.
+        #expect(r.feed(fingerCount: 3, averageY: 0.9, timestamp: 5.2) == nil)
+        #expect(r.feed(fingerCount: 3, averageY: 0.1, timestamp: 5.25) == nil)
+        // After the cooldown a new gesture works normally.
+        #expect(r.feed(fingerCount: 3, averageY: 0.9, timestamp: 6.0) == nil)
+        #expect(r.feed(fingerCount: 3, averageY: 0.1, timestamp: 6.05) == .down)
+    }
+
+    @Test func resetClearsState() {
+        var r = ThreeFingerSwipeRecognizer(threshold: 0.1)
+        _ = r.feed(fingerCount: 3, averageY: 0.5)
+        r.reset()
+        #expect(r.feed(fingerCount: 3, averageY: 0.2) == nil)
+        #expect(r.feed(fingerCount: 3, averageY: 0.5) == .up)
+    }
+}
+
+@Suite struct ShowDesktopHiddenKeyTests {
+    @Test func hiddenKeysExposeTheRecordedSet() {
+        var sm = ShowDesktopStateMachine<Int>()
+        #expect(sm.hiddenKeys.isEmpty)
+        _ = sm.handle(.down, visibleWindows: [7, 8])
+        #expect(sm.hiddenKeys == [7, 8])
+        _ = sm.handle(.up, visibleWindows: [])
+        #expect(sm.hiddenKeys.isEmpty)
+    }
 }

@@ -16,7 +16,7 @@ struct SettingsView: View {
                 PermissionsCard(permissions: permissions)
             }
 
-            Section("Features") {
+            Section {
                 ForEach(FeatureFlag.allCases) { feature in
                     Toggle(isOn: Binding(get: { settings[feature] }, set: { settings[feature] = $0 })) {
                         Label {
@@ -32,6 +32,9 @@ struct SettingsView: View {
                     .padding(.leading, feature.parent == nil ? 0 : 22)
                     .disabled(feature.parent.map { !settings.isActive($0) } ?? false)
                 }
+            } footer: {
+                Text("For three-finger Show Desktop, open System Settings → Trackpad → More Gestures and set Mission Control and App Exposé to four fingers. macOS runs a three-finger gesture itself, so the two would otherwise fight.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {

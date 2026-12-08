@@ -1,3 +1,5 @@
+import Foundation
+
 /// Direction of a recognised three-finger vertical swipe.
 public enum SwipeDirection: Equatable, Sendable {
     case up
@@ -31,6 +33,12 @@ public struct ShowDesktopStateMachine<Key: Hashable> {
         return false
     }
 
+    /// The set recorded when the desktop was shown; empty in every other state.
+    public var hiddenKeys: [Key] {
+        if case .desktopShown(let hidden) = state { return hidden }
+        return []
+    }
+
     public mutating func handle(_ swipe: SwipeDirection, visibleWindows: [Key]) -> Action {
         switch (state, swipe) {
         case (.normal, .down):
@@ -60,28 +68,67 @@ public struct ShowDesktopStateMachine<Key: Hashable> {
 /// `y` is the average normalised finger position where 0 is the bottom of the pad.
 public struct ThreeFingerSwipeRecognizer: Sendable {
     public var threshold: Double
+    /// A swipe that takes longer than this is treated as a slow scroll, not a gesture.
+    public var maximumDuration: TimeInterval
+    /// Ignore a new gesture that starts right after the previous one fired.
+    public var cooldown: TimeInterval
+
     private var startY: Double?
+    private var startTime: TimeInterval?
+    private var firedAt: TimeInterval?
     private var fired = false
 
-    public init(threshold: Double = 0.12) {
+    public init(threshold: Double = 0.12, maximumDuration: TimeInterval = 0.9,
+                cooldown: TimeInterval = 0.35) {
         self.threshold = threshold
+        self.maximumDuration = maximumDuration
+        self.cooldown = cooldown
     }
 
-    public mutating func feed(fingerCount: Int, averageY: Double) -> SwipeDirection? {
+    public mutating func reset() {
+        startY = nil
+        startTime = nil
+        firedAt = nil
+        fired = false
+    }
+
+    public mutating func feed(fingerCount: Int, averageY: Double,
+                              timestamp: TimeInterval = 0) -> SwipeDirection? {
         guard fingerCount == 3 else {
-            // Gesture ends when the finger count changes; re-arm when all fingers lift.
-            if fingerCount == 0 { startY = nil; fired = false }
-            else if fingerCount != 3 { startY = nil }
+            // The gesture ends when the finger count changes; re-arm once all fingers lift.
+            startY = nil
+            startTime = nil
+            if fingerCount == 0 { fired = false }
             return nil
         }
         guard !fired else { return nil }
-        guard let start = startY else {
+        if let firedAt, timestamp > firedAt, timestamp - firedAt < cooldown {
+            startY = nil
+            startTime = nil
+            return nil
+        }
+        guard let start = startY, let startedAt = startTime else {
             startY = averageY
+            startTime = timestamp
+            return nil
+        }
+        if timestamp > startedAt, timestamp - startedAt > maximumDuration {
+            // Too slow to be a swipe: restart measuring from here without firing.
+            startY = averageY
+            startTime = timestamp
             return nil
         }
         let delta = averageY - start
-        if delta >= threshold { fired = true; return .up }
-        if delta <= -threshold { fired = true; return .down }
+        if delta >= threshold {
+            fired = true
+            firedAt = timestamp
+            return .up
+        }
+        if delta <= -threshold {
+            fired = true
+            firedAt = timestamp
+            return .down
+        }
         return nil
     }
 }
