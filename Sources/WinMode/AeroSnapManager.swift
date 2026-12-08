@@ -11,10 +11,16 @@ final class AeroSnapManager: FeatureModule {
     private(set) var isRunning = false
     private let overlay = SnapOverlayWindow()
 
+    /// Every Accessibility request made for a drag runs here, off the event-tap callback,
+    /// so a busy app can never hold up the user's mouse.
+    private let axQueue = DispatchQueue(label: "com.gillasg.winmode.aerosnap.ax", qos: .userInteractive)
+
+    private var dragSession: UInt64 = 0
     private var dragWindow: WindowRef?
     private var dragStartFrame: CGRect?
     private var isMoving = false
     private var dragEvents = 0
+    private var frameSamplePending = false
     private var zone: SnapZone?
     private var zoneScreen: NSScreen?
 
@@ -34,22 +40,20 @@ final class AeroSnapManager: FeatureModule {
         case .leftMouseDown:
             resetDrag()
             guard AppSettings.shared[.aeroSnap] else { return false }
-            if let el = AX.element(at: event.location), let w = Windows.containing(el) {
-                dragWindow = w
-                dragStartFrame = AX.frame(w.element)
-            }
+            // Window server only: the click must land in a window's titlebar before we
+            // spend a single Accessibility message, and even that happens off-thread.
+            guard let hit = WindowStack.topmost(at: event.location),
+                  WindowChromeGeometry.isPointInTitlebar(event.location, windowBounds: hit.bounds)
+            else { return false }
+            lookUpDragWindow(at: event.location)
         case .leftMouseDragged:
-            guard let window = dragWindow else { return false }
+            guard dragWindow != nil else { return false }
             dragEvents += 1
-            if !isMoving {
-                // Only a move (not a resize or a drag inside content) counts.
-                guard dragEvents % 3 == 0, let start = dragStartFrame,
-                      let now = AX.frame(window.element) else { return false }
-                isMoving = now.origin != start.origin && now.size == start.size
-                if !isMoving && dragEvents > 30 { dragWindow = nil }
-                return false
+            if isMoving {
+                updateZone(at: event.location)
+            } else {
+                sampleDragFrame()
             }
-            updateZone(at: event.location)
         case .leftMouseUp:
             if isMoving, let zone, let screen = zoneScreen, let window = dragWindow {
                 DispatchQueue.main.async {
@@ -68,6 +72,45 @@ final class AeroSnapManager: FeatureModule {
         return false
     }
 
+    /// Resolves the window under the initial click on the AX queue and hands the result
+    /// back to the main thread. If the click was already released, `dragSession` has moved
+    /// on and the stale result is dropped.
+    private func lookUpDragWindow(at point: CGPoint) {
+        let session = dragSession
+        axQueue.async { [weak self] in
+            guard let self else { return }
+            guard let el = AX.element(at: point),
+                  let window = Windows.containing(el) else { return }
+            let startFrame = AX.frame(window.element)
+            DispatchQueue.main.async {
+                guard self.dragSession == session else { return }
+                self.dragWindow = window
+                self.dragStartFrame = startFrame
+            }
+        }
+    }
+
+    /// Samples the window frame on the AX queue to tell a titlebar move from a drag inside
+    /// the window's content. At most one sample is in flight at a time.
+    private func sampleDragFrame() {
+        guard !frameSamplePending, dragEvents % 3 == 0,
+              let start = dragStartFrame, let window = dragWindow else { return }
+        frameSamplePending = true
+        let session = dragSession
+        axQueue.async { [weak self] in
+            let now = AX.frame(window.element)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard self.dragSession == session else { return }
+                self.frameSamplePending = false
+                self.isMoving = now.map {
+                    $0.origin != start.origin && $0.size == start.size
+                } ?? false
+                if !self.isMoving && self.dragEvents > 30 { self.dragWindow = nil }
+            }
+        }
+    }
+
     private func updateZone(at point: CGPoint) {
         guard let screen = Screens.screen(atAX: point) else { overlay.hide(); zone = nil; return }
         let newZone = SnapGeometry.zone(at: point, in: Screens.axFrame(screen))
@@ -82,10 +125,12 @@ final class AeroSnapManager: FeatureModule {
     }
 
     private func resetDrag() {
+        dragSession &+= 1
         dragWindow = nil
         dragStartFrame = nil
         isMoving = false
         dragEvents = 0
+        frameSamplePending = false
         zone = nil
         zoneScreen = nil
         overlay.hide()

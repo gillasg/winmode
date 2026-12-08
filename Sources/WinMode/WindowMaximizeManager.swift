@@ -24,7 +24,11 @@ final class WindowMaximizeManager: FeatureModule {
         switch type {
         case .leftMouseDown:
             if event.flags.contains(.maskAlternate) { return false } // native fullscreen
-            guard let el = AX.element(at: event.location),
+            // Window-server pre-filter: only the traffic-light corner of a real window can
+            // ask Accessibility who was clicked, so content clicks never wait on AX.
+            guard let hit = WindowStack.topmost(at: event.location),
+                  WindowChromeGeometry.isPointInTrafficLightStrip(event.location, windowBounds: hit.bounds),
+                  let el = AX.element(at: event.location),
                   AX.string(el, kAXSubroleAttribute) == (kAXFullScreenButtonSubrole as String) ||
                   AX.string(el, kAXSubroleAttribute) == (kAXZoomButtonSubrole as String),
                   let window = Windows.containing(el) else { return false }

@@ -71,6 +71,8 @@ Sources/WinModeCore/   Pure logic with no side effects, fully unit tested
   ShowDesktopStateMachine.swift   gesture state machine + swipe recognizer
   SnapGeometry.swift              edge/corner zones, snap frames, coordinate flips
   MaximizeTracker.swift           per-window restore frames
+  EventTapGuard.swift             event-tap timeout circuit breaker
+  ClickRegions.swift              pure Dock-edge and traffic-light hit tests
 Sources/WinMode/       AppKit / Accessibility / ScreenCaptureKit glue, one file per feature
 Tests/WinModeTests/    swift-testing suites for WinModeCore
 ```
@@ -84,6 +86,10 @@ A few implementation notes:
 - A window counts as real when it is on layer 0, at least 40 points on each side, not
   transparent, and either on screen or minimized. A title alone proves nothing: hidden
   helper windows have titles too.
+- The event tap subscribes only to the clicks and keys it uses, pre-filters every click
+  with pure geometry (Dock edge, traffic-light corner, titlebar) and caps Accessibility
+  messages at 50 ms. If macOS disables the tap for slow answers three times in ten
+  seconds, a circuit breaker leaves it off for a quiet spell instead of fighting back.
 - Preview placement is computed before the panel is shown, so a multi-window strip is
   centred on the Dock icon and shrinks its cards rather than clipping at a screen edge.
 

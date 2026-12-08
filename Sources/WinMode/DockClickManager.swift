@@ -1,4 +1,5 @@
 import AppKit
+import WinModeCore
 
 /// Clicking the Dock icon of the app that is already frontmost hides it
 /// (Windows taskbar behaviour). Clicking again restores it via the normal Dock path.
@@ -21,11 +22,15 @@ final class DockClickManager: FeatureModule {
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         switch type {
         case .leftMouseDown:
-            guard event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty,
-                  let app = Dock.app(at: event.location),
+            guard event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty
+            else { return false }
+            // Pure screen-edge geometry first: a click anywhere else costs no Accessibility
+            // round trip, so page content, editors and games stay untouched.
+            guard Dock.isPointInDockArea(event.location) else { return false }
+            guard let app = Dock.app(at: event.location),
                   app == NSWorkspace.shared.frontmostApplication,
                   !app.isHidden,
-                  Windows.of(pid: app.processIdentifier).contains(where: { !$0.isMinimized })
+                  WindowCensus.count(Windows.onScreenFacts(pid: app.processIdentifier)) > 0
             else { return false }
             swallowNextUp = true
             app.hide()

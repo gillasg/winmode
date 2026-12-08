@@ -9,7 +9,28 @@ private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePo
 
 /// Thin, typed wrapper over the C Accessibility API.
 enum AX {
-    static let systemWide = AXUIElementCreateSystemWide()
+    /// Interactive paths (Dock clicks, traffic lights, drag snap) run on the event-tap
+    /// thread, so their messages must fail fast instead of stalling the user's input
+    /// behind a busy app. 50 ms is far below the 6 s default.
+    static let interactiveTimeout: Float = 0.05
+
+    static let systemWide: AXUIElement = {
+        let element = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(element, interactiveTimeout)
+        return element
+    }()
+
+    /// Caps how long messages to `element` may take. Cheap: this only sets a local timeout.
+    @discardableResult
+    static func limitTimeout(_ element: AXUIElement, _ timeout: Float = interactiveTimeout) -> AXUIElement {
+        AXUIElementSetMessagingTimeout(element, timeout)
+        return element
+    }
+
+    /// Application element with a bounded messaging timeout.
+    static func app(_ pid: pid_t, timeout: Float = 0.25) -> AXUIElement {
+        limitTimeout(AXUIElementCreateApplication(pid), timeout)
+    }
 
     static func value(_ el: AXUIElement, _ attr: String) -> CFTypeRef? {
         var v: CFTypeRef?
@@ -53,11 +74,13 @@ enum AX {
         return _AXUIElementGetWindow(el, &id) == .success && id != 0 ? id : nil
     }
 
-    /// Element under a top-left-origin global point.
+    /// Element under a top-left-origin global point. The result carries the short
+    /// interactive timeout so a busy app cannot hold the event tap.
     static func element(at point: CGPoint) -> AXUIElement? {
         var el: AXUIElement?
         let r = AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &el)
-        return r == .success ? el : nil
+        guard r == .success, let el else { return nil }
+        return limitTimeout(el)
     }
 
     // MARK: Geometry (top-left origin)
@@ -124,12 +147,12 @@ struct WindowRef: Identifiable, Hashable {
 enum Windows {
     /// Standard windows of an app (current Space, including minimized ones).
     static func of(pid: pid_t) -> [WindowRef] {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
+        let app = AX.app(pid)
         return AX.elements(app, kAXWindowsAttribute).compactMap { make($0, pid: pid) }
     }
 
-    static func make(_ el: AXUIElement, pid: pid_t) -> WindowRef? {
+    static func make(_ el: AXUIElement, pid: pid_t, timeout: Float = 0.25) -> WindowRef? {
+        AX.limitTimeout(el, timeout)
         guard AX.string(el, kAXSubroleAttribute) == (kAXStandardWindowSubrole as String),
               let id = AX.windowID(el) else { return nil }
         return WindowRef(element: el, pid: pid, windowID: id,
@@ -139,32 +162,35 @@ enum Windows {
 
     /// The window that owns an arbitrary UI element.
     static func containing(_ el: AXUIElement) -> WindowRef? {
+        AX.limitTimeout(el)
         guard let pid = AX.pid(el) else { return nil }
-        if AX.string(el, kAXRoleAttribute) == (kAXWindowRole as String) { return make(el, pid: pid) }
+        if AX.string(el, kAXRoleAttribute) == (kAXWindowRole as String) {
+            return make(el, pid: pid, timeout: AX.interactiveTimeout)
+        }
         guard let win = AX.element(el, kAXWindowAttribute) else { return nil }
-        return make(win, pid: pid)
+        return make(win, pid: pid, timeout: AX.interactiveTimeout)
     }
 
-    /// The frontmost app's focused window.
+    /// The frontmost app's focused window. Only used off the event-tap path.
     static func focused() -> WindowRef? {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        let app = AXUIElementCreateApplication(pid)
+        let app = AX.app(pid, timeout: AX.interactiveTimeout)
         guard let win = AX.element(app, kAXFocusedWindowAttribute) else { return nil }
-        return make(win, pid: pid)
+        return make(win, pid: pid, timeout: AX.interactiveTimeout)
     }
 
     /// Real windows the way Accessibility sees them: standard windows on every Space,
     /// including minimized ones. Helper panels, sheets, dialogs and zero-size surfaces
     /// are not counted.
     static func axRealWindowCount(pid: pid_t) -> Int {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
+        let app = AX.app(pid)
         return AX.elements(app, kAXWindowsAttribute).reduce(0) { total, element in
             total + (isRealWindowElement(element) ? 1 : 0)
         }
     }
 
     private static func isRealWindowElement(_ element: AXUIElement) -> Bool {
+        AX.limitTimeout(element, 0.25)
         guard AX.string(element, kAXRoleAttribute) == (kAXWindowRole as String),
               let frame = AX.frame(element),
               frame.width >= WindowCensus.minimumSide,
@@ -208,6 +234,28 @@ enum Windows {
 
 }
 
+/// The window server's own description of what is on screen. Cheap to fetch and, unlike
+/// Accessibility, it never waits on a busy app, so it is the pre-filter for click handling.
+enum WindowStack {
+    struct Entry {
+        let pid: pid_t
+        let windowID: CGWindowID
+        let bounds: CGRect
+    }
+
+    /// Standard on-screen windows in front-to-back order, top-left-origin bounds.
+    static func onScreen() -> [Entry] {
+        Windows.onScreenEntries()
+            .filter { $0.facts.layer == 0 && $0.facts.alpha > 0.01 && $0.facts.isOnscreen }
+            .map { Entry(pid: $0.owner, windowID: $0.facts.windowID, bounds: $0.facts.bounds) }
+    }
+
+    /// Frontmost standard window whose frame contains `point`.
+    static func topmost(at point: CGPoint) -> Entry? {
+        onScreen().first { $0.bounds.contains(point) }
+    }
+}
+
 /// Screen helpers bridging Cocoa (bottom-left) and Accessibility (top-left) space.
 enum Screens {
     static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
@@ -247,6 +295,15 @@ enum Screens {
 enum Dock {
     static var pid: pid_t? {
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
+    }
+
+    /// Pure geometry check for the event tap. A click outside the Dock's screen edge
+    /// returns `false` without a single Accessibility message.
+    static func isPointInDockArea(_ point: CGPoint) -> Bool {
+        guard let screen = Screens.screen(atAX: point) else { return false }
+        return DockGeometry.isPointInDockArea(point,
+                                              screenFrame: Screens.axFrame(screen),
+                                              visibleFrame: Screens.axVisibleFrame(screen))
     }
 
     /// Running app represented by the Dock icon under a top-left-origin point, if any.
