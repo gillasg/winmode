@@ -33,8 +33,19 @@ struct SettingsView: View {
                     .disabled(feature.parent.map { !settings.isActive($0) } ?? false)
                 }
             } footer: {
-                Text("For three-finger Show Desktop, open System Settings → Trackpad → More Gestures and set Mission Control and App Exposé to four fingers. macOS runs a three-finger gesture itself, so the two would otherwise fight.")
-                    .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if settings.threeFingerTrackpadConflict {
+                        Label {
+                            Text("macOS is also using three-finger vertical swipes for Mission Control or App Exposé. Set both to four fingers in System Settings → Trackpad → More Gestures, otherwise both actions run on the same swipe.")
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                        }
+                        .foregroundStyle(.orange)
+                    } else {
+                        Text("Keep Mission Control and App Exposé on four fingers in System Settings → Trackpad → More Gestures so they do not share the three-finger swipe.")
+                    }
+                }
+                .font(.caption)
             }
 
             Section {

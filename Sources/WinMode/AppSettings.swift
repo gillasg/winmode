@@ -51,8 +51,21 @@ final class AppSettings: ObservableObject {
         defaults.set(autoQuitRules.userExclusions, forKey: "autoQuitExclusions")
     }
 
-    // MARK: Launch at login
+    /// True when macOS still runs its own three-finger vertical gesture, which would
+    /// fight the three-finger Show Desktop.
+    var threeFingerTrackpadConflict: Bool {
+        let domains = ["com.apple.AppleMultitouchTrackpad",
+                       "com.apple.driver.AppleBluetoothMultitouch.trackpad"]
+        let values: [Int?] = domains.map { domain in
+            CFPreferencesAppSynchronize(domain as CFString)
+            let raw = CFPreferencesCopyAppValue(
+                TrackpadGestureConflict.verticalSwipePreference as CFString, domain as CFString)
+            return (raw as? NSNumber)?.intValue
+        }
+        return TrackpadGestureConflict.hasThreeFingerVerticalConflict(values)
+    }
 
+    // MARK: Launch at login
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
         set {
